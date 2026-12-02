@@ -1,0 +1,22 @@
+# 1. Préparation sécurisée du dossier de sauvegarde
+umask 077
+mkdir -p backups
+chmod 700 backups
+
+# 2. Sauvegarde logique de la base nova_services
+TP3_DATE=$(date +%Y%m%d_%H%M%S)
+TP3_BACKUP="backups/nova_services_${TP3_DATE}.dump"
+docker compose exec -T postgres pg_dump -U nova_admin -d nova_services --format=custom > "${TP3_BACKUP}.partial" && mv "${TP3_BACKUP}.partial" "$TP3_BACKUP"
+
+# 3. Contrôle de l'archive et calcul d'empreinte SHA-256
+docker compose exec -T postgres pg_restore --list < "$TP3_BACKUP"
+sha256sum "$TP3_BACKUP" > "${TP3_BACKUP}.sha256"
+sha256sum -c "${TP3_BACKUP}.sha256"
+
+# 4. Export des rôles globaux (sans empreintes de mots de passe)
+TP3_GLOBALS="backups/globals_${TP3_DATE}.sql"
+docker compose exec -T postgres pg_dumpall -U nova_admin --globals-only --no-role-passwords > "${TP3_GLOBALS}.partial" && mv "${TP3_GLOBALS}.partial" "$TP3_GLOBALS"
+
+# 5. Restauration dans la copie d'incident puis dans la base restaurée
+docker compose exec -T postgres pg_restore -U nova_admin --dbname=nova_services_incident --single-transaction --exit-on-error < "$TP3_BACKUP"
+docker compose exec -T postgres pg_restore -U nova_admin --dbname=nova_services_restauree --clean --if-exists --single-transaction --exit-on-error < "$TP3_BACKUP"
